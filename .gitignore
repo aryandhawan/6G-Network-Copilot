@@ -1,0 +1,30 @@
+# secrets
+.\env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# project outputs
+artifacts/
+*.log
+
+# sionna / large generated files
+*.ply
+*.npz
+*.h5
