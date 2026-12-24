@@ -2,6 +2,7 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any
+from metrics import radio_map_metrics,paths_metrics
 
 try:
     import sionna
@@ -34,6 +35,7 @@ class TxSpec:
     name: str
     position: tuple[float, float, float]
     orientation: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    power_dbm: float = 44.0
 
 
 class SionnaEngine:
@@ -81,6 +83,7 @@ class SionnaEngine:
                     name=tx.name,
                     position=tx.position,
                     orientation=tx.orientation,
+                    power_dbm=tx.power_dbm,
                 )
             )
 
@@ -109,12 +112,9 @@ class SionnaEngine:
             rm = solver(scene, cell_size=cell_size)
             duration_ms = int((time.perf_counter() - start) * 1000)
             return {
-                "scene": scene_name,
-                "tx_count": len(transmitters),
-                "radio_map_type": type(rm).__name__,
-                "threshold_db": threshold_db,
-                "duration_ms": duration_ms,
-            }
+            "scene": scene_name, "tx_count": len(transmitters), "duration_ms": duration_ms,
+            **radio_map_metrics(rm.rss, threshold_db),   
+        }
 
     def run_paths(
         self,
@@ -147,22 +147,15 @@ class SionnaEngine:
             paths = solver(scene, max_depth=max_depth)
             duration_ms = int((time.perf_counter() - start) * 1000)
             return {
-                "scene": scene_name,
-                "rx_pos": rx_pos,
-                "paths_type": type(paths).__name__,
-                "duration_ms": duration_ms,
-            }
+    "scene": scene_name, "rx_pos": rx_pos, "duration_ms": duration_ms,
+    **paths_metrics(paths.a, paths.tau, paths.interactions,
+                    [t.name for t in transmitters]),
+}
 
-if __name__=="__main__":
+if __name__ == "__main__":
     engine = SionnaEngine()
-    print("Available scenes:", engine.list_scenes())
-    scene_name = "simple_street_canyon"
-    transmitters = [
-        TxSpec(name="tx1", position=(0.0, 0.0, 10.0)),
-        TxSpec(name="tx2", position=(50.0, 50.0, 10.0)),
-    ]
-    radio_map_result = engine.run_radio_map(scene_name, transmitters)
-    print("Radio map result:", radio_map_result)
-    rx_pos = (25.0, 25.0, 1.5)
-    paths_result = engine.run_paths(scene_name, transmitters, rx_pos)
-    print("Paths result:", paths_result)
+    for p in (44.0, 24.0):
+        txs = [TxSpec("tx1", (0.0, 0.0, 10.0), power_dbm=44.0),
+           TxSpec("tx2", (40.0, 0.0, 10.0), power_dbm=p)]
+    r = engine.run_radio_map("simple_street_canyon", txs, cell_size=(5.0, 5.0), threshold_db=-95.0)
+    print(p, r["signal_dbm"], r["strongest_server_share_pct"])
