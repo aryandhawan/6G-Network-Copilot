@@ -14,3 +14,4 @@ openai
 groq
 langgraph-checkpoint-postgre
 psycopg[binary,pool]
+seaborn
