@@ -29,33 +29,6 @@ def list_scenes() -> dict:
     names = engine.list_scenes()
     return {"scenes": [{"scene_name": n} for n in names]}
 
-@tool(parse_docstring=True)
-def run_radio_map(
-    scene_name: str,
-    transmitters: list[dict],
-    threshold_db: float = -95.0,
-    cell_size_m: float = 5.0,
-) -> dict:
-    """Run a 2D area coverage simulation (Sionna RT RadioMapSolver) for a scene and a set of transmitters.
-
-    Use this for area-level coverage runs and transmitter placement runs. Do not use it for single-receiver multipath or delay questions; use run_paths for those.
-
-    Result: a run summary dict with `scene`, `tx_count`, `radio_map_type`, `threshold_db`, `duration_ms`, and `mock: true` only if the simulator is unavailable. It does NOT contain dead-zone percentage, signal-level percentiles, heatmap files, or run IDs, so never state coverage figures. Report only what is returned: that the run completed, for which scene, transmitters, and threshold, and how long it took. If the result has an `error` key, report it plainly and propose one concrete fix.
-
-    Args:
-        scene_name: Scene name exactly as returned by list_scenes.
-        transmitters: 1 to 8 transmitters. Each dict needs `name` (str) and `position` ([x, y, z] in meters). Optional `orientation` ([alpha, beta, gamma], radians, default [0, 0, 0]). Transmit power cannot be set yet.
-        threshold_db: Coverage cutoff in dBm. Currently only echoed back in the result; no metric is computed from it yet.
-        cell_size_m: Grid resolution in meters, between 2.0 and 25.0.
-    """
-    if not 2.0 <= cell_size_m <= 25.0:
-        return {"error": "cell_size_m must be between 2.0 and 25.0 meters."}
-    return _safe(lambda: engine.run_radio_map(
-        scene_name,
-        _to_tx(transmitters),
-        cell_size=(cell_size_m, cell_size_m),
-        threshold_db=threshold_db,
-    ))
 
 def _to_tx(specs: list[dict]) ->list[TxSpec]:
     if not 1<=len(specs)<=8:
@@ -64,9 +37,10 @@ def _to_tx(specs: list[dict]) ->list[TxSpec]:
     for s in specs:
         pos=tuple(float(v) for v in s["position"])
         ori=tuple(float(v) for v in s.get("orientation", (0.0,0.0,0.0)))
+        power_dbm=float(s.get("power_dbm", 44.0))
         if len(pos)!=3 or len(ori)!=3:
             raise ValueError("position must be 3D, orientation 3D")
-        out.append(TxSpec(name=s["name"], position=pos, orientation=ori))
+        out.append(TxSpec(name=s["name"], position=pos, orientation=ori,power_dbm=power_dbm))
 
     return out    
 
@@ -80,6 +54,40 @@ def _safe(fn) -> dict:
         return {"Error":str(e)}
     except Exception as e:
         return {"Error":f"unexpected error: {e}"}
+
+@tool(parse_docstring=True)
+def run_radio_map(
+    scene_name: str,
+    transmitters: list[dict],
+    threshold_db: float = -95.0,
+    cell_size_m: float = 5.0,
+) -> dict:
+    """Simulate area-wide coverage for one or more transmitters and report coverage statistics.
+
+    Use for coverage questions: dead zones, signal strength, and how well a transmitter layout covers the scene.
+
+    Result: dict with scene, tx_count, duration_ms, num_cells, threshold_dbm,
+    dead_zone_pct (percent of all cells whose best signal is below the threshold),
+    no_signal_pct (percent of cells with zero power, such as cells inside buildings; part of the dead zone),
+    signal_dbm (p10, p50 and p90 of the best signal over cells that receive signal; null if no cell does),
+    and strongest_server_share_pct (percent of covered cells where each transmitter is strongest,
+    listed in the order the transmitters were given). It does NOT return heatmap files, SINR, throughput or run IDs.
+
+    Args:
+        scene_name: A scene name returned by list_scenes.
+        transmitters: 1 to 8 dicts, each with name (str), position ([x, y, z] meters), optional orientation ([yaw, pitch, roll] radians, default [0, 0, 0] pointing along +x), and optional power_dbm (default 44).
+        threshold_db: Dead-zone threshold in dBm. A cell is a dead zone if its best signal is below this.
+        cell_size_m: Grid cell size in meters, between 2 and 25.
+    """
+    if not 2.0 <= cell_size_m <= 25.0:
+        return {"error": "cell_size_m must be between 2.0 and 25.0 meters."}
+    return _safe(lambda: engine.run_radio_map(
+        scene_name,
+        _to_tx(transmitters),
+        cell_size=(cell_size_m, cell_size_m),
+        threshold_db=threshold_db,
+    ))
+
 @tool(parse_docstring=True)
 def run_paths(
     scene_name: str,
@@ -87,17 +95,20 @@ def run_paths(
     rx_pos: list[float],
     max_depth: int = 3,
 ) -> dict:
-    """Run a point-to-point propagation path simulation (Sionna RT PathSolver) between the transmitters and one receiver position.
+    """Trace propagation paths from each transmitter to one receiver position and report per-link statistics.
 
-    Use this for questions about multipath or link behavior at a specific receiver coordinate. Do not use it for area coverage or heatmaps; use run_radio_map for those.
+    Use for point-to-point questions: line-of-sight, multipath, delay spread, and which transmitter serves a location best.
 
-    Result: a run summary dict with `scene`, `rx_pos`, `paths_type`, `duration_ms`, and `mock: true` only if the simulator is unavailable. It does NOT contain path counts, path gains, delay spread, or line-of-sight status, so never state those figures. Report only that the run completed, for which scene and receiver position, and how long it took. If the result has an `error` key, report it plainly and propose one concrete fix.
+    Result: dict with scene, rx_pos, duration_ms, num_links, best_tx (transmitter with the highest total path gain),
+    and links, one entry per transmitter with num_paths, strongest_path_gain_db, total_path_gain_db (both per antenna pair, in dB, less negative is stronger),
+    rms_delay_spread_ns, and los (true if a direct unbounced path exists). A link with no paths has num_paths 0 and null gains.
+    It does NOT return raw path arrays or heatmaps.
 
     Args:
-        scene_name: Scene name exactly as returned by list_scenes.
-        transmitters: 1 to 8 transmitters. Each dict needs `name` (str) and `position` ([x, y, z] in meters). Optional `orientation` ([alpha, beta, gamma], radians, default [0, 0, 0]). Transmit power cannot be set yet.
-        rx_pos: Receiver coordinate [x, y, z] in meters, exactly 3 values.
-        max_depth: Maximum ray-bounce depth, between 1 and 5.
+        scene_name: A scene name returned by list_scenes.
+        transmitters: 1 to 8 dicts, each with name (str), position ([x, y, z] meters), optional orientation ([yaw, pitch, roll] radians), and optional power_dbm (default 44).
+        rx_pos: Receiver position [x, y, z] in meters.
+        max_depth: Maximum number of bounces per path, between 1 and 5.
     """
     if not 1 <= max_depth <= 5:
         return {"error": "max_depth must be between 1 and 5."}
@@ -127,9 +138,13 @@ Tool routing:
 - run_radio_map: area-level coverage runs and transmitter placement runs.
 - run_paths: point-to-point multipath runs between the transmitters and one receiver position.
 
-What the tools currently return:
-- Both simulation tools return a run summary only: scene, transmitter count (or receiver position), runtime, and the threshold or solver type. They do NOT return dead-zone percentages, signal-level percentiles, path counts, delay spread, line-of-sight status, heatmap files, or run IDs.
-- If asked for any of those, say they are not available yet. Do not estimate or infer them.
+What the tools return:
+- run_radio_map returns coverage statistics: dead_zone_pct, no_signal_pct, signal-level percentiles (p10/p50/p90 in dBm), and each transmitter's share of the covered area.
+- run_paths returns, for each transmitter, the number of paths, strongest and total path gain (dB), RMS delay spread (ns), and whether a line-of-sight path exists.
+- Report these numbers exactly as returned. Explain no_signal_pct as unreachable cells (for example, inside buildings) and note that it is part of dead_zone_pct.
+- The tools do NOT return heatmap images or files, run IDs, SINR, throughput, or percentiles other than p10/p50/p90. If asked for any of those, say they are not available. Do not estimate or infer them, and do not describe future features.
+- If a result contains "mock": true, say the simulator is unavailable and that the run produced no real results.
+- If a result is identical to an earlier run even though you changed an input, say that this is unexpected and may indicate a problem. Do not explain it away.c
 
 Execution discipline:
 - Keep parameters conservative: 1 to 8 transmitters, max_depth 1 to 5, cell size 2 to 25 meters. If a request is extreme or ambiguous, state the bounded values you are running or ask a brief clarifying question first.
@@ -148,12 +163,18 @@ def build_agent(checkpointer):
     return agent
 
 if __name__=="__main__":
+    
     with PostgresSaver.from_conn_string(DB_URI) as checkpointer:
         checkpointer.setup()
     
-    agent=build_agent(checkpointer)
-    config={"configurable":{
-        "thread_id":"007"}}
+        agent=build_agent(checkpointer)
+        config={"configurable":{
+        "thread_id":"017"}}
+
+        prompts = [
+    "Run a radio map on simple_street_canyon with two transmitters: tx1 at [0, 0, 10] with power 44 dBm and tx2 at [40, 0, 10] with power 24 dBm. Use a -95 dBm threshold and a 5 meter cell size. Report the median signal level and each transmitter's share of the covered area.",
+]
+        for p in prompts:
+            result = agent.invoke({"messages": [{"role": "user", "content": p}]}, config=config)
+            print(f"\n>>> {p}\n{result['messages'][-1].content}")
     
-    result=agent.invoke({"messages":[{"role":"user","content":"what is my name"}]},config=config)
-    print(result["messages"][-1].content)
