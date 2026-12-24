@@ -2,7 +2,10 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any
-from metrics import radio_map_metrics,paths_metrics
+from metrics import radio_map_metrics,paths_metrics,to_numpy
+from artifacts import build_artifact
+import logging
+import numpy as np
 
 try:
     import sionna
@@ -111,11 +114,24 @@ class SionnaEngine:
             solver = RadioMapSolver()
             rm = solver(scene, cell_size=cell_size)
             duration_ms = int((time.perf_counter() - start) * 1000)
-            return {
-            "scene": scene_name, "tx_count": len(transmitters), "duration_ms": duration_ms,
-            **radio_map_metrics(rm.rss, threshold_db),   
-        }
-
+            try:
+                rss = to_numpy(rm.rss)                       # [num_tx, y, x], in watts
+                best_w = rss.max(axis=0)                     # strongest transmitter per cell -> [y, x]
+                with np.errstate(divide="ignore"):
+                    grid_dbm = 10 * np.log10(best_w * 1000)  # W -> dBm; zero-power cells become -inf
+                artifact_id = build_artifact(grid_dbm)       # call once and keep the ID
+                return {
+                    "scene": scene_name, "tx_count": len(transmitters), "duration_ms": duration_ms,
+                    **radio_map_metrics(rm.rss, threshold_db),
+                    "artifact_id": artifact_id,
+                }
+            except Exception:
+                logging.exception("heatmap generation failed")
+                return {
+                    "scene": scene_name, "tx_count": len(transmitters), "duration_ms": duration_ms,
+                    **radio_map_metrics(rm.rss, threshold_db),
+                    "artifact_id": None, "heatmap_error": "render failed",
+                }
     def run_paths(
         self,
         scene_name: str,
@@ -158,4 +174,5 @@ if __name__ == "__main__":
         txs = [TxSpec("tx1", (0.0, 0.0, 10.0), power_dbm=44.0),
            TxSpec("tx2", (40.0, 0.0, 10.0), power_dbm=p)]
     r = engine.run_radio_map("simple_street_canyon", txs, cell_size=(5.0, 5.0), threshold_db=-95.0)
-    print(p, r["signal_dbm"], r["strongest_server_share_pct"])
+    print(p, r["signal_dbm"], r["strongest_server_share_pct"], r.get("artifact_id"),)
+    
