@@ -115,11 +115,19 @@ class SionnaEngine:
             rm = solver(scene, cell_size=cell_size)
             duration_ms = int((time.perf_counter() - start) * 1000)
             try:
-                rss = to_numpy(rm.rss)                       # [num_tx, y, x], in watts
-                best_w = rss.max(axis=0)                     # strongest transmitter per cell -> [y, x]
+                rss = to_numpy(rm.rss)
+                best_w = rss.max(axis=0)
                 with np.errstate(divide="ignore"):
-                    grid_dbm = 10 * np.log10(best_w * 1000)  # W -> dBm; zero-power cells become -inf
-                artifact_id = build_artifact(grid_dbm)       # call once and keep the ID
+                    grid_dbm = 10 * np.log10(best_w * 1000)
+                cc = to_numpy(rm.cell_centers) 
+                print("cell_centers:", cc.shape, cc[0, 0, 1], cc[-1, 0, 1])                     # expected shape [cells_y, cells_x, 3]; print it once
+                x_min = float(cc[0, 0, 0] - cell_size[0] / 2)
+                y_min = float(cc[0, 0, 1] - cell_size[1] / 2)
+                artifact_id = build_artifact(
+                    grid_dbm, x_min, y_min, cell_size,
+                    [(t.name, t.position[0], t.position[1]) for t in transmitters],
+                    title=f"{scene_name}: best-server signal",
+                )
                 return {
                     "scene": scene_name, "tx_count": len(transmitters), "duration_ms": duration_ms,
                     **radio_map_metrics(rm.rss, threshold_db),
@@ -170,9 +178,10 @@ class SionnaEngine:
 
 if __name__ == "__main__":
     engine = SionnaEngine()
-    for p in (44.0, 24.0):
-        txs = [TxSpec("tx1", (0.0, 0.0, 10.0), power_dbm=44.0),
-           TxSpec("tx2", (40.0, 0.0, 10.0), power_dbm=p)]
+    txs = [
+        TxSpec("tx1", (0.0, 30.0, 10.0), power_dbm=44.0),
+        TxSpec("tx2", (40.0, -30.0, 10.0), power_dbm=44.0),
+    ]
     r = engine.run_radio_map("simple_street_canyon", txs, cell_size=(5.0, 5.0), threshold_db=-95.0)
-    print(p, r["signal_dbm"], r["strongest_server_share_pct"], r.get("artifact_id"),)
+    print(r)
     
