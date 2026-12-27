@@ -119,8 +119,7 @@ class SionnaEngine:
                 best_w = rss.max(axis=0)
                 with np.errstate(divide="ignore"):
                     grid_dbm = 10 * np.log10(best_w * 1000)
-                cc = to_numpy(rm.cell_centers) 
-                print("cell_centers:", cc.shape, cc[0, 0, 1], cc[-1, 0, 1])                     # expected shape [cells_y, cells_x, 3]; print it once
+                cc = to_numpy(rm.cell_centers)                    # expected shape [cells_y, cells_x, 3]; print it once
                 x_min = float(cc[0, 0, 0] - cell_size[0] / 2)
                 y_min = float(cc[0, 0, 1] - cell_size[1] / 2)
                 artifact_id = build_artifact(
