@@ -62,7 +62,7 @@ def run_radio_map(
     threshold_db: float = -95.0,
     cell_size_m: float = 5.0,
 ) -> dict:
-    """Simulate area-wide coverage for one or more transmitters and report coverage statistics.
+    """Simulate area-wide coverage for one or more transmitters and report coverage statistics, plus a heatmap image.
 
     Use for coverage questions: dead zones, signal strength, and how well a transmitter layout covers the scene.
 
@@ -71,7 +71,10 @@ def run_radio_map(
     no_signal_pct (percent of cells with zero power, such as cells inside buildings; part of the dead zone),
     signal_dbm (p10, p50 and p90 of the best signal over cells that receive signal; null if no cell does),
     and strongest_server_share_pct (percent of covered cells where each transmitter is strongest,
-    listed in the order the transmitters were given). It does NOT return heatmap files, SINR, throughput or run IDs.
+    listed in the order the transmitters were given).
+    It also returns artifact_id: when present, a coverage heatmap image was generated and is shown to the user
+    by the app automatically, so do not output a link or file path. If artifact_id is null, heatmap_error is set
+    and no image was produced. It does NOT return SINR, throughput or run IDs.
 
     Args:
         scene_name: A scene name returned by list_scenes.
@@ -135,7 +138,7 @@ Core behavior:
 
 Tool routing:
 - list_scenes: discover which scenes are available. It returns names only.
-- run_radio_map: area-level coverage runs and transmitter placement runs.
+- run_radio_map also produces a coverage heatmap image when artifact_id is present. The app displays it to the user; you cannot see it. Say that a heatmap was generated, mention that it marks the transmitters and shows no-signal cells in gray on a fixed -120 to -20 dBm scale, and base every description of coverage on the returned numbers only. Never output a link, ID or file path, and never describe visual patterns that the numbers do not support. If artifact_id is null, say the heatmap could not be generated.
 - run_paths: point-to-point multipath runs between the transmitters and one receiver position.
 
 What the tools return:
@@ -149,6 +152,7 @@ What the tools return:
 Execution discipline:
 - Keep parameters conservative: 1 to 8 transmitters, max_depth 1 to 5, cell size 2 to 25 meters. If a request is extreme or ambiguous, state the bounded values you are running or ask a brief clarifying question first.
 - If a tool returns an "error" key, report it plainly, say which parameter likely caused it, and propose one concrete retry. Do not loop blindly.
+Use plain ASCII characters only: regular spaces and the normal minus sign "-" for negative numbers. Never use non-breaking spaces or special hyphens.
 
 Response style:
 - Be direct, technical, and concise. Lead with the takeaway, then give the run details in short bullets."""
