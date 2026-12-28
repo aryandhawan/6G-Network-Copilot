@@ -4,6 +4,7 @@ services:
     backend:
         image: copilot-6g:latest
         build: .
+        restart: unless-stopped
         volumes:
           - artifacts:/data/artifacts
         env_file:
@@ -21,6 +22,7 @@ services:
 
     frontend:
         image: copilot-6g:latest
+        restart: unless-stopped
         command: ["streamlit", "run","streamlit/app.py",'--server.port=8501','--server.address=0.0.0.0',"--server.headless=true"]
         environment:
             - COPILOT_API_URL=http://backend:8000
