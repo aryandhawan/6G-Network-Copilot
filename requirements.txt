@@ -1,17 +1,17 @@
 fastapi>=0.115.0
 uvicorn>=0.30.0
 pydantic>=2.7.0
-psycopg[binary]>=3.2.0
-sqlalchemy>=2.0.0
+sqlalchemy[asyncio]>=2.0.0
+psycopg[binary,pool]>=3.2.0
 requests>=2.32.0
+python-dotenv
 streamlit>=1.38.0
-typer>=0.12.0
-pytest>=8.0.0
 sionna-rt>=2.2.0
+matplotlib
 langchain
-langchain_groq
-openai
-groq
-langgraph-checkpoint-postgre
-psycopg[binary,pool]
-seaborn
+langchain-groq
+langgraph-checkpoint-postgres
+
+# Add these only if your import scan shows your code uses them:
+# openai
+# typer
