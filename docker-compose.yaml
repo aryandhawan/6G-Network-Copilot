@@ -1,0 +1,50 @@
+services: 
+    # backend container
+
+    backend:
+        image: copilot-6g:latest
+        build: .
+        volumes:
+          - artifacts:/data/artifacts
+        env_file:
+            - .env
+        environment:
+            
+            - DB_URI=postgresql://postgres@database:5432/copilot_6g
+            - DATABASE_URL=postgresql+psycopg://postgres@database:5432/copilot_6g
+            - PGPASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+        depends_on:
+            database:
+                condition: service_healthy
+
+    # front-end
+
+    frontend:
+        image: copilot-6g:latest
+        command: ["streamlit", "run","streamlit/app.py",'--server.port=8501','--server.address=0.0.0.0',"--server.headless=true"]
+        environment:
+            - COPILOT_API_URL=http://backend:8000
+
+        ports:
+          - 8501:8501
+        depends_on:
+            - backend
+
+    # database 
+    database:
+        image: postgres:16
+        restart: unless-stopped
+        env_file:
+            - .env
+        environment:
+            - POSTGRES_DB=copilot_6g
+        volumes:
+            - pgdata:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U postgres -d copilot_6g"]
+            interval: 5s
+            retries: 10
+
+volumes:
+    pgdata:
+    artifacts:
